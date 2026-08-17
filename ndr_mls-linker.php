@@ -3,7 +3,7 @@
  * Plugin Name:       MSLS Dynamic Menu Linker (Production Ready)
  * Plugin URI:        https://nadiratmaca/wp/plugins/ndr_mls-linker
  * Description:       Multisite Language Switcher (MSLS) eklentisinin otomatik içerik altı bağlantılarını tamamen devre dışı bırakarak dil değiştirme mekanizmasını ana menüye taşır. Menü elemanlarına atanan dil sınıflarını (msls-lang-en, msls-lang-tr vb.) otomatik olarak yakalar; eğer mevcut sayfanın hedef dilde bir karşılığı varsa doğrudan o sayfanın özel URL'sine, eşleşme yoksa ilgili dilin ana sayfasına (kök site / hiyerarşisi dahil) dinamik olarak yönlendirir. [msls_page_url lang="en"] kısa kodunu destekler.
- * Version:           26.08.17.a
+ * Version:           26.08.17.b
  * Author:            Nadir Atmaca
  * Author URI:        https://nadiratmaca.com
  * License:           GPLv2 or later
@@ -70,7 +70,7 @@ if ( class_exists( 'lloc\Msls\MslsOptionsPost' ) && class_exists( 'lloc\Msls\Msl
             // Menü manipulasyon filtresi
             add_filter( 'wp_nav_menu_objects', array( $this, 'modify_menu_links' ), 10, 2 );
 
-            add_filter( 'mlsl_output_get_alternate_links_arr', array( $this, 'add_x_default_hreflang' ) );
+            add_action( 'wp_head', array( $this, 'print_x_default_hreflang' ), 1 );
             
             // YENİ ÖZELLİK: Kısa kod tanımı [msls_page_url lang="en"]
             add_shortcode( 'msls_page_url', array( $this, 'msls_page_url_shortcode' ) );
@@ -79,25 +79,59 @@ if ( class_exists( 'lloc\Msls\MslsOptionsPost' ) && class_exists( 'lloc\Msls\Msl
 
 
 
-
 /**
- * MSLS varsayılan olarak x-default üretmiyor; kök/varsayılan dilin
- * URL'sini x-default olarak ekliyoruz.
+ * MSLS varsayılan olarak x-default hreflang etiketi üretmiyor.
+ * Belirsiz bir MSLS iç filtresine bağlı kalmak yerine, kendi
+ * MslsOptionsPost/MslsBlogCollection erişimimizi kullanarak
+ * (modify_menu_links'te de kullandığımız aynı yöntem) etiketi
+ * doğrudan basıyoruz.
  */
-public function add_x_default_hreflang( $arr ) {
-    if ( ! is_array( $arr ) || isset( $arr['x-default'] ) ) {
-        return $arr;
+public function print_x_default_hreflang() {
+    if ( is_admin() ) {
+        return;
     }
 
-    $default_blog_id = 1; // ağdaki ana/kök site
+    $default_blog_id = 1; // ağdaki ana/kök site (varsayılan dil)
     $default_url     = get_home_url( $default_blog_id, '/' );
 
-    if ( $default_url ) {
-        $arr['x-default'] = $default_url;
+    $current_object_id = get_queried_object_id();
+
+    if ( $current_object_id ) {
+        if ( (int) get_current_blog_id() === $default_blog_id ) {
+            // Zaten varsayılan dildeki siteyiz: x-default bu sayfanın kendisi olmalı,
+            // ana sayfaya düşürülmemeli.
+            $self_url = get_permalink( $current_object_id );
+            if ( $self_url ) {
+                $default_url = $self_url;
+            }
+        } else {
+            // Başka dildeki bir siteyiz: varsayılan dildeki karşılığını bul.
+            $msls_options = lloc\Msls\MslsOptionsPost::create( $current_object_id );
+            $msls_map     = method_exists( $msls_options, 'get_arr' ) ? $msls_options->get_arr() : array();
+
+            foreach ( lloc\Msls\MslsBlogCollection::instance()->get() as $blog ) {
+                if ( (int) $blog->userblog_id !== $default_blog_id ) {
+                    continue;
+                }
+
+                $locale = $blog->get_language();
+                if ( isset( $msls_map[ $locale ] ) ) {
+                    switch_to_blog( $default_blog_id );
+                    $mapped_url = get_permalink( (int) $msls_map[ $locale ] );
+                    restore_current_blog();
+
+                    if ( $mapped_url ) {
+                        $default_url = $mapped_url;
+                    }
+                }
+                break;
+            }
+        }
     }
 
-    return $arr;
+    printf( '<link rel="alternate" hreflang="x-default" href="%s" />' . "\n", esc_url( $default_url ) );
 }
+
 
 
 
