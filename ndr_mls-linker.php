@@ -64,9 +64,37 @@ class Msls_Root_Aware_Menu_Engine {
 		}
 	}
 
-	public function register_hooks() {
-		add_filter( 'wp_nav_menu_objects', array( $this, 'modify_menu_links' ), 10, 2 );
-	}
+
+public function register_hooks() {
+    add_filter( 'wp_nav_menu_objects', array( $this, 'modify_menu_links' ), 10, 2 );
+    add_filter( 'mlsl_output_get_alternate_links_arr', array( $this, 'add_x_default_hreflang' ) );
+}
+
+/**
+ * MSLS varsayılan olarak x-default üretmiyor; kök/varsayılan dilin
+ * URL'sini x-default olarak ekliyoruz.
+ */
+public function add_x_default_hreflang( $arr ) {
+    if ( ! is_array( $arr ) || isset( $arr['x-default'] ) ) {
+        return $arr;
+    }
+
+    $default_blog_id = 1; // ağdaki ana/kök site
+    $default_url     = get_home_url( $default_blog_id, '/' );
+
+    if ( $default_url ) {
+        $arr['x-default'] = $default_url;
+    }
+
+    return $arr;
+}
+
+
+
+
+
+
+	
 
 	/**
 	 * Menü linklerini MSLS dahili haritasına ve Blog koleksiyonuna göre manipüle eder
